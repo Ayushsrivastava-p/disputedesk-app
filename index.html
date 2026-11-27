@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DisputeDesk | B2B Invoice Dispute & Credit Note Ledger</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+
+  <!-- Navbar -->
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-10">
+    <div class="max-w-6xl mx-auto px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-indigo-600 flex items-center justify-center font-bold text-white text-lg">D</div>
+        <div>
+          <h1 class="text-lg font-bold tracking-tight text-white">DisputeDesk</h1>
+          <p class="text-xs text-slate-400">B2B Short-Payment & Credit Note Reconciliation</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-3">
+        <span id="serverStatus" class="text-xs px-3 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+          Connecting to MCP Server...
+        </span>
+        <button onclick="fetchDisputes()" class="px-4 py-2 text-xs font-medium bg-indigo-600 hover:bg-indigo-500 rounded-lg transition">
+          ↻ Refresh Ledger
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-6 py-8 space-y-8">
+
+    <!-- KPI Cards -->
+    <section class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+        <p class="text-xs uppercase tracking-wider text-slate-400">Total Disputed Shortfall</p>
+        <p id="kpiTotalDisputed" class="text-2xl font-bold text-rose-400 mt-1">₹0</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+        <p class="text-xs uppercase tracking-wider text-slate-400">Approved Credit Notes</p>
+        <p id="kpiApprovedCredit" class="text-2xl font-bold text-emerald-400 mt-1">₹0</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+        <p class="text-xs uppercase tracking-wider text-slate-400">Open Disputes</p>
+        <p id="kpiOpenCount" class="text-2xl font-bold text-amber-400 mt-1">0</p>
+      </div>
+    </section>
+
+    <!-- Disputes Table -->
+    <section class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between">
+        <div>
+          <h2 class="font-semibold text-white">Invoice Dispute Ledger</h2>
+          <p class="text-xs text-slate-400">Logged automatically via Claude MCP • Edit & Approve Credit Notes below</p>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="border-b border-slate-800 text-xs uppercase text-slate-400 bg-slate-950/50">
+              <th class="py-3.5 px-5">Invoice & Buyer</th>
+              <th class="py-3.5 px-5">Reason & Buyer Claim</th>
+              <th class="py-3.5 px-5">Invoice / Paid</th>
+              <th class="py-3.5 px-5">Disputed</th>
+              <th class="py-3.5 px-5">Approved Credit (₹)</th>
+              <th class="py-3.5 px-5">Status</th>
+              <th class="py-3.5 px-5 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="disputesBody" class="divide-y divide-slate-800 text-sm">
+            <tr>
+              <td colspan="7" class="py-10 text-center text-slate-500">Loading disputes...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    const API_BASE = "https://disputedesk-mcp.onrender.com";
+
+    async function fetchDisputes() {
+      const statusBadge = document.getElementById("serverStatus");
+      const tbody = document.getElementById("disputesBody");
+      try {
+        const res = await fetch(`${API_BASE}/api/disputes`);
+        if (!res.ok) throw new Error("Server error");
+        const disputes = await res.json();
+
+        statusBadge.textContent = "● MCP & DB Connected";
+        statusBadge.className = "text-xs px-3 py-1 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-800";
+
+        let totalDisputed = 0;
+        let totalCredit = 0;
+        let openCount = 0;
+
+        if (!disputes.length) {
+          tbody.innerHTML = `<tr><td colspan="7" class="py-12 text-center text-slate-400">No disputes logged yet. Paste a buyer deduction email in Claude to log your first dispute!</td></tr>`;
+        } else {
+          tbody.innerHTML = disputes.map(d => {
+            totalDisputed += Number(d.disputed_amount || 0);
+            totalCredit += Number(d.approved_credit_note || 0);
+            if (d.status === "Open") openCount++;
+
+            return `
+              <tr class="hover:bg-slate-800/40 transition">
+                <td class="py-4 px-5">
+                  <div class="font-semibold text-white">${d.invoice_number}</div>
+                  <div class="text-xs text-slate-400">${d.buyer_name}</div>
+                </td>
+                <td class="py-4 px-5 max-w-xs">
+                  <span class="inline-block text-xs px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-800 mb-1">${d.reason_category}</span>
+                  <p class="text-xs text-slate-300 line-clamp-2">${d.buyer_notes || "-"}</p>
+                </td>
+                <td class="py-4 px-5 text-xs">
+                  <div class="text-slate-300">Inv: ₹${Number(d.invoice_amount).toLocaleString("en-IN")}</div>
+                  <div class="text-slate-400">Paid: ₹${Number(d.paid_amount).toLocaleString("en-IN")}</div>
+                </td>
+                <td class="py-4 px-5 font-semibold text-rose-400">
+                  ₹${Number(d.disputed_amount).toLocaleString("en-IN")}
+                </td>
+                <td class="py-4 px-5">
+                  <input type="number" id="credit-${d.id}" value="${d.approved_credit_note || 0}"
+                    class="w-28 px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded text-sm text-emerald-300 focus:outline-none focus:border-indigo-500" />
+                </td>
+                <td class="py-4 px-5">
+                  <select id="status-${d.id}"
+                    class="px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded text-xs text-slate-200 focus:outline-none focus:border-indigo-500">
+                    <option value="Open" ${d.status === "Open" ? "selected" : ""}>Open</option>
+                    <option value="Credit Note Approved" ${d.status === "Credit Note Approved" ? "selected" : ""}>Credit Note Approved</option>
+                    <option value="Rejected - Recovery Due" ${d.status === "Rejected - Recovery Due" ? "selected" : ""}>Rejected - Recovery Due</option>
+                  </select>
+                </td>
+                <td class="py-4 px-5 text-right space-x-2">
+                  <button onclick="saveDispute('${d.id}')"
+                    class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium rounded transition">
+                    Save
+                  </button>
+                  <button onclick="deleteDispute('${d.id}')"
+                    class="px-2.5 py-1.5 bg-slate-800 hover:bg-rose-600 text-slate-300 hover:text-white text-xs rounded transition">
+                    ✕
+                  </button>
+                </td>
+              </tr>
+            `;
+          }).join("");
+        }
+
+        document.getElementById("kpiTotalDisputed").textContent = "₹" + totalDisputed.toLocaleString("en-IN");
+        document.getElementById("kpiApprovedCredit").textContent = "₹" + totalCredit.toLocaleString("en-IN");
+        document.getElementById("kpiOpenCount").textContent = openCount;
+
+      } catch (err) {
+        statusBadge.textContent = "● Waking up Render server...";
+        statusBadge.className = "text-xs px-3 py-1 rounded-full bg-amber-950 text-amber-400 border border-amber-800";
+        tbody.innerHTML = `<tr><td colspan="7" class="py-10 text-center text-slate-400">Server waking up (free tier takes ~30s on first load). Click Refresh Ledger in a moment.</td></tr>`;
+      }
+    }
+
+    async function saveDispute(id) {
+      const approved_credit_note = Number(document.getElementById(`credit-${id}`).value || 0);
+      const status = document.getElementById(`status-${id}`).value;
+      await fetch(`${API_BASE}/api/disputes/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ approved_credit_note, status })
+      });
+      fetchDisputes();
+    }
+
+    async function deleteDispute(id) {
+      await fetch(`${API_BASE}/api/disputes/${id}`, { method: "DELETE" });
+      fetchDisputes();
+    }
+
+    fetchDisputes();
+  </script>
+</body>
+</html>
